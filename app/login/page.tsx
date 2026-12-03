@@ -1,0 +1,116 @@
+/**
+ * Page de connexion — Ambassade du Burundi à Moscou.
+ *
+ * Formulaire simple avec e-mail et mot de passe, basé sur shadcn/ui.
+ * Envoie les identifiants au route handler `/api/auth/login`.
+ * Redirige vers le tableau de bord en cas de succès.
+ */
+
+"use client";
+
+import { useState, FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { FileArchiveIcon, Loader2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+
+    if (!email.trim() || !password.trim()) {
+      toast.error("Champs requis", { description: "Veuillez remplir tous les champs." });
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+
+      if (response.ok) {
+        toast.success("Connecté", { description: "Bienvenue dans l'archive numérique." });
+        router.push("/dashboard");
+        router.refresh();
+      } else {
+        const data = await response.json();
+        toast.error("Échec de la connexion", {
+          description: data.error ?? "E-mail ou mot de passe incorrect.",
+        });
+        setLoading(false);
+      }
+    } catch {
+      toast.error("Erreur réseau", { description: "Impossible de joindre le serveur." });
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto flex min-h-screen w-full max-w-7xl items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
+      <Card className="w-full max-w-md shadow-sm">
+        <CardHeader className="text-center">
+          <div className="mx-auto mb-2 flex size-10 items-center justify-center rounded-lg bg-primary">
+            <FileArchiveIcon className="size-5 text-primary-foreground" />
+          </div>
+          <CardTitle className="text-xl">Archivage Ambassade</CardTitle>
+          <CardDescription>Connectez-vous pour accéder aux archives</CardDescription>
+        </CardHeader>
+        <form onSubmit={handleSubmit}>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="email">Adresse e-mail</Label>
+              <Input
+                id="email"
+                type="email"
+                placeholder="prenom.nom@ambassade-bi.moscou"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoFocus
+                autoComplete="email"
+                aria-label="Adresse e-mail"
+                disabled={loading}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="password">Mot de passe</Label>
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                aria-label="Mot de passe"
+                disabled={loading}
+              />
+            </div>
+          </CardContent>
+          <CardFooter>
+            <Button type="submit" className="w-full" disabled={loading} aria-label="Se connecter">
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  Connexion en cours…
+                </>
+              ) : (
+                "Se connecter"
+              )}
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
+    </main>
+  );
+}

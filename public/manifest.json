@@ -1,0 +1,22 @@
+{
+  "name": "Archivage — Ambassade du Burundi à Moscou",
+  "short_name": "Archive",
+  "description": "Application d'archivage numérique des documents diplomatiques de l'Ambassade du Burundi à Moscou.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#3b82f6",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
