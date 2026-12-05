@@ -42,10 +42,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 interface DocumentRow {
   id: number;
   titre: string;
+  description?: string | null;
   date_document: string;
   type_document: string;
   niveau_confidentialite: string;
-  archive_par: string | null;
+  proprietaire?: string | null;
+  archive_par?: string | number | null;
   date_archivage: string;
 }
 
@@ -61,23 +63,32 @@ export default function ArchivesPage() {
   const [filterConf, setFilterConf] = useState<string>("");
   const [deleteTarget, setDeleteTarget] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [editTarget, setEditTarget] = useState<DocumentRow | null>(null);
+  const [editTitre, setEditTitre] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     fetchDocuments();
   }, []);
 
-  async function fetchDocuments() {
+  async function fetchDocuments(overrides?: { search?: string; type?: string; conf?: string }) {
     setLoading(true);
+    const q = overrides?.search ?? search;
+    const type = overrides?.type ?? filterType;
+    const conf = overrides?.conf ?? filterConf;
     try {
       const params = new URLSearchParams();
-      if (search) params.set("q", search);
-      if (filterType) params.set("type", filterType);
-      if (filterConf) params.set("conf", filterConf);
+      if (q) params.set("search", q);
+      if (type) params.set("type", type);
+      if (conf) params.set("confidentialite", conf);
 
       const res = await fetch(`/api/documents?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setDocuments(data);
+        setDocuments(Array.isArray(data) ? data : (data.documents ?? []));
+      } else {
+        toast.error("Erreur", { description: "Impossible de charger les archives." });
       }
     } catch {
       toast.error("Erreur", { description: "Impossible de charger les archives." });
@@ -98,7 +109,7 @@ export default function ArchivesPage() {
       const res = await fetch(`/api/documents/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ est_supprime: true }),
+        body: JSON.stringify({ action: "delete" }),
       });
       if (res.ok) {
         toast.success("Document mis à la corbeille");
@@ -174,7 +185,7 @@ export default function ArchivesPage() {
               <option value="SECRET">Secret</option>
             </select>
 
-            <Button variant="outline" size="sm" onClick={() => { setFilterType(""); setFilterConf(""); setSearch(""); fetchDocuments(); }}>
+            <Button variant="outline" size="sm" onClick={() => { setFilterType(""); setFilterConf(""); setSearch(""); fetchDocuments({ search: "", type: "", conf: "" }); }}>
               Réinitialiser
             </Button>
           </div>
@@ -234,7 +245,7 @@ export default function ArchivesPage() {
                       </Badge>
                     </div>
                   </TableCell>
-                  <TableCell>{doc.archive_par || "—"}</TableCell>
+                  <TableCell>{doc.proprietaire || "—"}</TableCell>
                   <TableCell>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -243,11 +254,17 @@ export default function ArchivesPage() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => { window.location.href = `/api/documents/${doc.id}/download`; }}>
                           <Download className="mr-2 size-4" />
                           Télécharger
                         </DropdownMenuItem>
-                        <DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            setEditTarget(doc);
+                            setEditTitre(doc.titre);
+                            setEditDescription(doc.description ?? "");
+                          }}
+                        >
                           <Pencil className="mr-2 size-4" />
                           Modifier
                         </DropdownMenuItem>
@@ -282,6 +299,54 @@ export default function ArchivesPage() {
             <AlertDialogCancel>Annuler</AlertDialogCancel>
             <AlertDialogAction onClick={() => deleteTarget !== null && handleDelete(deleteTarget)}>
               {deleting ? "Suppression…" : "Confirmer"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={editTarget !== null} onOpenChange={(open) => !open && setEditTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Modifier le document</AlertDialogTitle>
+            <AlertDialogDescription>
+              Le titre et la description peuvent être corrigés. Le fichier reste inchangé.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex flex-col gap-3">
+            <Input value={editTitre} onChange={(e) => setEditTitre(e.target.value)} aria-label="Titre" />
+            <Input
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+              aria-label="Description"
+              placeholder="Description"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async (event) => {
+                event.preventDefault();
+                if (!editTarget || !editTitre.trim()) return;
+                setSaving(true);
+                try {
+                  const res = await fetch(`/api/documents/${editTarget.id}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ titre: editTitre, description: editDescription }),
+                  });
+                  if (!res.ok) {
+                    toast.error("Erreur", { description: "Impossible de modifier le document." });
+                  } else {
+                    toast.success("Document modifié");
+                    setEditTarget(null);
+                    fetchDocuments();
+                  }
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {saving ? "Enregistrement…" : "Enregistrer"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

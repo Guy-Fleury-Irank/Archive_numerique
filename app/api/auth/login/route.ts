@@ -1,13 +1,10 @@
 /**
- * Route API — Connexion utilisateur (/api/auth/login).
- *
- * Reçoit email + mot de passe en JSON, vérifie contre Supabase,
- * et renvoie un token JWT dans un cookie HTTP-only.
+ * Connexion : vérifie l'e-mail et le mot de passe, pose un cookie HTTP-only.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { verifyPassword, createToken, getCookieOptions, SESSION_COOKIE_NAME } from "@/lib/auth";
-import { dbGet } from "@/lib/supabase-db";
+import { dbQuery } from "@/lib/supabase-db";
 
 interface Utilisateur {
   id: number;
@@ -20,26 +17,31 @@ interface Utilisateur {
 }
 
 export async function POST(request: NextRequest) {
-  let body: { email: string; password: string };
+  let body: { email?: string; password?: string };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Requete invalide" }, { status: 400 });
   }
 
-  const { email, password } = body;
+  const email = body.email?.trim() ?? "";
+  const password = body.password ?? "";
   if (!email || !password) {
     return NextResponse.json({ error: "Email et mot de passe requis" }, { status: 400 });
   }
 
   try {
-    const user = await dbGet<Utilisateur>("utilisateurs", "email", email);
+    const rows = await dbQuery<Utilisateur>("utilisateurs", {
+      filter: { email: { $ilike: email } },
+      limit: 1,
+    });
+    const user = rows[0];
 
     if (!user || !user.mot_de_passe) {
       return NextResponse.json({ error: "Email ou mot de passe incorrect" }, { status: 401 });
     }
 
-    if (user.actif !== 1) {
+    if (Number(user.actif) !== 1) {
       return NextResponse.json({ error: "Compte desactive" }, { status: 403 });
     }
 
@@ -48,7 +50,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Email ou mot de passe incorrect" }, { status: 401 });
     }
 
-    // Créer le token JWT
     const token = await createToken({
       id: Number(user.id),
       email: user.email,
@@ -56,13 +57,9 @@ export async function POST(request: NextRequest) {
       role_id: Number(user.role_id),
     });
 
-    // Cookie de session
-    const cookieOpts = getCookieOptions();
-    const setCookie = `${SESSION_COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${cookieOpts.maxAge};${
-      process.env.NODE_ENV === "production" ? " Secure;" : ""
-    }`;
-
-    return NextResponse.json({ success: true }, { headers: { "set-cookie": setCookie } });
+    const response = NextResponse.json({ success: true });
+    response.cookies.set(SESSION_COOKIE_NAME, token, getCookieOptions());
+    return response;
   } catch (err) {
     console.error("Erreur login:", err);
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });

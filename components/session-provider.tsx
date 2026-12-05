@@ -17,6 +17,7 @@ interface User {
   name: string;
   role_id: number;
   role_nom: string;
+  permissions: string[];
 }
 
 interface SessionContextValue {

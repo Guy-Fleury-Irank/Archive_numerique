@@ -9,7 +9,6 @@
 "use client";
 
 import { useState, FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { FileArchiveIcon, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -19,7 +18,6 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -43,8 +41,7 @@ export default function LoginPage() {
 
       if (response.ok) {
         toast.success("Connecté", { description: "Bienvenue dans l'archive numérique." });
-        router.push("/dashboard");
-        router.refresh();
+        window.location.assign("/dashboard");
       } else {
         const data = await response.json();
         toast.error("Échec de la connexion", {

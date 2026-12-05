@@ -7,9 +7,9 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { verifyToken, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { hashPassword } from "@/lib/auth";
-import { dbQuery, dbInsert, dbGet } from "@/lib/supabase-db";
+import { dbQuery, dbInsert } from "@/lib/supabase-db";
 import { getAuthenticatedUser, hasPermission } from "@/lib/session";
 
 // ============================================================================
@@ -87,8 +87,12 @@ export async function POST(request: NextRequest) {
   }
 
   // Verifier que l'email n'existe pas deja
-  const existing = await dbGet("utilisateurs", "email", body.email);
-  if (existing) {
+  const existing = await dbQuery<{ id: number }>("utilisateurs", {
+    columns: "id",
+    filter: { email: { $ilike: body.email.trim() } },
+    limit: 1,
+  });
+  if (existing.length > 0) {
     return NextResponse.json({ error: "Cet email est deja utilise" }, { status: 409 });
   }
 
@@ -101,10 +105,13 @@ export async function POST(request: NextRequest) {
       prenom: body.prenom,
       email: body.email,
       mot_de_passe: hashedPassword,
-      role_id: body.role_id,
+      role_id: Number(body.role_id),
       actif: 1,
     });
 
+    if (newUser && typeof newUser === "object") {
+      delete (newUser as { mot_de_passe?: string }).mot_de_passe;
+    }
     return NextResponse.json(newUser, { status: 201 });
   } catch (err) {
     console.error("Erreur creation utilisateur:", err);

@@ -34,7 +34,13 @@ Thumbs.db
 
 #-----------
 .npm-cache/
+.pip-cache/
+.tmp/
+.venv/
+.dsh-pdf-reader/
+.vercel/
 .agent-teams/
+*.tsbuildinfo
 ${APPDATA}
 # Rapports/PDF lourds (optionnel, mais recommandé pour éviter de surcharger le repo)
 # Draft rapport de stage.pdf

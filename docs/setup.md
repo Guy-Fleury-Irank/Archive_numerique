@@ -65,10 +65,27 @@ Les primitives déjà installées : `button`, `card`, `input`, `table`, `badge`,
 `components.json` et la charte (couleurs, arrondis, police) dans
 `app/globals.css`, sous forme de variables CSS.
 
-## 4. Configuration Cloudflare (D1 et R2)
+## 4. Configuration
+
+### 4.0 Exécution actuelle : Supabase
+
+L'application lit et écrit dans **Supabase** (Postgres + Storage), pas dans
+les bindings Cloudflare. Créer un projet Supabase, exécuter
+`migrations/0002_supabase_schema.sql` dans l'éditeur SQL, créer un seau privé
+nommé `documents`, puis renseigner `.env.local` :
+
+- `SUPABASE_URL`
+- `SUPABASE_KEY` (clé `service_role`, serveur uniquement)
+- `JWT_SECRET` (au moins 32 caractères, différent de la valeur de développement)
+
+Le premier administrateur se crée avec `node scripts/seed-admin.mjs`
+(variables `ADMIN_EMAIL` et `ADMIN_PASSWORD`). Voir le README.
+
+## 4bis. Configuration Cloudflare (D1 et R2), exemple non utilisé au runtime
 
 Le fichier `wrangler.jsonc` contient un squelette de configuration avec deux
-bindings :
+bindings d'exemple. L'application n'en a pas besoin pour démarrer. Ils
+documentent un déploiement Cloudflare possible plus tard.
 
 - `DB` : base de données Cloudflare D1 (métadonnées des documents) ;
 - `BUCKET` : bucket Cloudflare R2 (fichiers binaires).

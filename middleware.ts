@@ -1,38 +1,31 @@
 /**
- * Middleware de protection des routes.
- *
- * Redirige les utilisateurs non authentifiés vers /login sauf pour :
- * - Les routes publiques (/login)
- * - Les API d'authentification (/api/auth/*)
- * - Les fichiers statiques
+ * Protège les pages et les API.
+ * Un cookie présent mais invalide ne suffit plus : le jeton est vérifié.
  */
 
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { SESSION_COOKIE_NAME, verifyToken } from "@/lib/jwt";
 
-export function middleware(request: NextRequest) {
+const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/auth/logout", "/sw.js", "/manifest.json"];
+
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const session = token ? await verifyToken(token) : null;
 
-  // Chemins publics
-  const publicPaths = [
-    "/login",
-    "/api/auth/login",
-    "/api/auth/logout",
-    "/api/auth/session",
-    "/manifest.json",
-    "/sw.js",
-  ];
+  if (pathname === "/login" && session) {
+    return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
 
-  // Autoriser l'accès aux chemins publics
-  if (publicPaths.some((p) => pathname.startsWith(p))) {
+  if (PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
     return NextResponse.next();
   }
 
-  // Vérifier la session
-  const sessionCookie = request.cookies.get("auth_session");
-
-  if (!sessionCookie) {
-    // Rediriger vers login
+  if (!session) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Non authentifie" }, { status: 401 });
+    }
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(loginUrl);
@@ -43,6 +36,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

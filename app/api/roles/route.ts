@@ -7,7 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { verifyToken, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { dbQuery, dbInsert } from "@/lib/supabase-db";
 import { getAuthenticatedUser, hasPermission } from "@/lib/session";
 

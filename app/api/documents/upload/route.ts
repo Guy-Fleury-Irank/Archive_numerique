@@ -1,49 +1,19 @@
 /**
- * Route API — Upload de fichier vers Supabase Storage (/api/documents/upload).
- *
- * Reçoit un fichier en `multipart/form-data`, le stocke dans le bucket
- * Supabase et renvoie le chemin (clé de stockage) et la taille.
- * Remplace R2 pour l'hébergement gratuit de fichiers.
- * Requiert une session valide.
+ * Dépôt d'un fichier dans Supabase Storage.
+ * La métadonnée est créée ensuite par POST /api/documents.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { verifyToken, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
+import { getAuthenticatedUser, hasPermission } from "@/lib/session";
+import { dbGet } from "@/lib/supabase-db";
+import {
+  STORAGE_BUCKET,
+  getSupabaseAdmin,
+  isSafeStorageKey,
+  removeStorageObject,
+} from "@/lib/storage";
 
-// ============================================================================
-// Configuration Supabase
-// ============================================================================
-
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_KEY = process.env.SUPABASE_KEY;
-
-if (!SUPABASE_URL || !SUPABASE_KEY) {
-  throw new Error("SUPABASE_URL et SUPABASE_KEY sont requis — vérifier le fichier .env.local");
-}
-
-// Utiliser la clé service_role côté serveur (contourne les RLS)
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
-
-// Nom du bucket Supabase (créé dans l'étape 2 du guide)
-const STORAGE_BUCKET = "documents";
-
-/**
- * Génère un chemin unique pour le fichier.
- * Format : annee/mois/uuid.ext
- */
-function generateStorageKey(fileName: string): string {
-  const ext = fileName.split(".").pop() ?? "";
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const uuid = crypto.randomUUID();
-  return `${year}/${month}/${uuid}.${ext}`;
-}
-
-/**
- * Liste des types MIME acceptés.
- */
 const ALLOWED_MIME_TYPES = [
   "application/pdf",
   "application/msword",
@@ -56,55 +26,52 @@ const ALLOWED_MIME_TYPES = [
   "image/webp",
 ];
 
-// ============================================================================
-// Route POST
-// ============================================================================
+function generateStorageKey(fileName: string): string {
+  const rawExt = fileName.split(".").pop() ?? "bin";
+  const ext = rawExt.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "bin";
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  return `${year}/${month}/${crypto.randomUUID()}.${ext}`;
+}
+
+async function requireUploader(request: NextRequest) {
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value ?? null;
+  const user = await getAuthenticatedUser(token);
+  if (!user || Number(user.actif) !== 1) return null;
+  if (!(await hasPermission(user, "documents.upload"))) return null;
+  return user;
+}
 
 export async function POST(request: NextRequest) {
-  // Vérification de session
-  const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-
-  if (!sessionCookie) {
-    return NextResponse.json({ error: "Non authentifié" }, { status: 401 });
-  }
-
-  await verifyToken(sessionCookie);
+  const user = await requireUploader(request);
+  if (!user) return NextResponse.json({ error: "Permission refusee" }, { status: 403 });
 
   let body: FormData;
   try {
     body = await request.formData();
   } catch {
-    return NextResponse.json({ error: "Requête invalide" }, { status: 400 });
+    return NextResponse.json({ error: "Requete invalide" }, { status: 400 });
   }
 
-  const file = body.get("file") as File | null;
-  if (!file) {
+  const file = body.get("file");
+  if (!(file instanceof File)) {
     return NextResponse.json({ error: "Aucun fichier fourni" }, { status: 400 });
   }
 
-  // Validation du type MIME
   if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-    return NextResponse.json(
-      { error: "Type de fichier non supporté" },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Type de fichier non supporte" }, { status: 400 });
   }
 
-  // Validation de la taille (max 50 Mo)
-  const MAX_SIZE = 50 * 1024 * 1024; // 50 Mo en octets
-  if (file.size > MAX_SIZE) {
-    return NextResponse.json(
-      { error: "Fichier trop volumineux (max 50 Mo)" },
-      { status: 400 }
-    );
+  const maxSize = 50 * 1024 * 1024;
+  if (file.size > maxSize) {
+    return NextResponse.json({ error: "Fichier trop volumineux (max 50 Mo)" }, { status: 400 });
   }
 
   try {
     const key = generateStorageKey(file.name);
-
-    // Upload vers Supabase Storage
-    const { error: uploadError } = await supabase.storage
-      .from(STORAGE_BUCKET)
+    const { error: uploadError } = await getSupabaseAdmin()
+      .storage.from(STORAGE_BUCKET)
       .upload(key, await file.arrayBuffer(), {
         contentType: file.type,
         upsert: false,
@@ -112,21 +79,37 @@ export async function POST(request: NextRequest) {
 
     if (uploadError) {
       console.error("Erreur upload Supabase :", uploadError);
-      return NextResponse.json(
-        { error: "Erreur lors du stockage du fichier" },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: "Erreur lors du stockage du fichier" }, { status: 500 });
     }
 
-    return NextResponse.json({
-      chemin_fichier: key,
-      taille: file.size,
-    });
+    return NextResponse.json({ chemin_fichier: key, taille: file.size });
   } catch (err) {
     console.error("Erreur upload :", err);
-    return NextResponse.json(
-      { error: "Erreur lors du stockage du fichier" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Erreur lors du stockage du fichier" }, { status: 500 });
+  }
+}
+
+/**
+ * Retire un fichier déposé si la création des métadonnées a échoué.
+ * Refusé dès qu'un document pointe déjà vers cette clé.
+ */
+export async function DELETE(request: NextRequest) {
+  const user = await requireUploader(request);
+  if (!user) return NextResponse.json({ error: "Permission refusee" }, { status: 403 });
+
+  const key = new URL(request.url).searchParams.get("key") ?? "";
+  if (!isSafeStorageKey(key)) {
+    return NextResponse.json({ error: "Cle invalide" }, { status: 400 });
+  }
+
+  const used = await dbGet("documents", "chemin_fichier", key);
+  if (used) return NextResponse.json({ error: "Fichier deja archive" }, { status: 409 });
+
+  try {
+    await removeStorageObject(key);
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error("Erreur nettoyage fichier:", err);
+    return NextResponse.json({ error: "Impossible de retirer le fichier" }, { status: 500 });
   }
 }

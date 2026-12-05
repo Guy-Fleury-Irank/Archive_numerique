@@ -19,10 +19,10 @@ Burundi à Moscou.
 | --- | --- |
 | Framework | Next.js (App Router) + TypeScript |
 | UI | shadcn/ui + Tailwind CSS v4 |
-| Hébergement | Cloudflare Workers / Pages |
-| Base de données | Cloudflare D1 (SQL préparé) |
-| Fichiers | Cloudflare R2 |
-| Authentification | Better Auth |
+| Hébergement | Next.js (Node). Un squelette Cloudflare reste dans `wrangler.jsonc`. |
+| Base de données | Supabase (PostgreSQL), schéma `migrations/0002_supabase_schema.sql` |
+| Fichiers | Supabase Storage, seau privé `documents` |
+| Authentification | Jeton JWT (cookie HTTP-only) et rôles en base |
 
 ## Démarrage rapide
 
@@ -32,6 +32,22 @@ npm.cmd run dev
 ```
 
 L'application est alors disponible sur <http://localhost:3000>.
+
+Créer `.env.local` à partir de `.env.example` (`SUPABASE_URL`, `SUPABASE_KEY`,
+`JWT_SECRET`). Le schéma à appliquer dans Supabase est
+`migrations/0002_supabase_schema.sql`. Le premier compte se crée avec :
+
+```powershell
+$env:SUPABASE_URL="https://xxxx.supabase.co"
+$env:SUPABASE_KEY="..."
+$env:ADMIN_EMAIL="admin@ambassade.bi"
+$env:ADMIN_PASSWORD="..."
+node scripts/seed-admin.mjs
+```
+
+Ce script ne fait rien si un compte existe déjà. Le rôle créé est
+`ADMINISTRATEUR` (gestion des comptes, pas de lecture des documents
+classifiés). Un compte `AMBASSADEUR` se crée ensuite dans Paramètres.
 
 > Sur Windows, utilisez toujours `npm.cmd` / `npx.cmd` : la politique
 > d'exécution PowerShell est restreinte. Le cache npm est stocké localement

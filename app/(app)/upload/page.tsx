@@ -9,7 +9,7 @@
 
 "use client";
 
-import { useState, useRef, FormEvent, ChangeEvent } from "react";
+import { useState, useRef, useEffect, FormEvent, ChangeEvent } from "react";
 import { FileArchive, Upload, X, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -49,6 +49,11 @@ interface FormData {
 export default function UploadPage() {
   const { user } = useSession();
   const router = useRouter();
+  const canManageFolders = user?.permissions?.includes("folders.manage") ?? false;
+
+  const [dossiers, setDossiers] = useState<{ id: number; nom: string }[]>([]);
+  const [dossierId, setDossierId] = useState("");
+  const [nouveauDossier, setNouveauDossier] = useState("");
 
   const [step, setStep] = useState<1 | 2>(1);
   const [upload, setUpload] = useState<UploadState>({ file: null, preview: null });
@@ -69,6 +74,13 @@ export default function UploadPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetch("/api/dossiers")
+      .then((res) => (res.ok ? res.json() : []))
+      .then((rows) => setDossiers(Array.isArray(rows) ? rows : []))
+      .catch(() => setDossiers([]));
+  }, []);
 
   // ========================================================================
   // Gestion du fichier (étape 1)
@@ -195,7 +207,19 @@ export default function UploadPage() {
 
       const uploadResult = await uploadRes.json() as { chemin_fichier: string; taille: number };
 
-      // Étape B : création des métadonnées en D1
+      let dossier_id: number | null = dossierId ? Number(dossierId) : null;
+      if (nouveauDossier.trim() && canManageFolders) {
+        const folderRes = await fetch("/api/dossiers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nom: nouveauDossier.trim() }),
+        });
+        if (!folderRes.ok) throw new Error("Impossible de créer le dossier");
+        const folder = await folderRes.json();
+        dossier_id = Number(folder.id);
+      }
+
+      // Étape B : création des métadonnées
       const metaRes = await fetch("/api/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -203,11 +227,14 @@ export default function UploadPage() {
           ...formData,
           chemin_fichier: uploadResult.chemin_fichier,
           taille: uploadResult.taille,
-          archive_par: user?.id,
+          dossier_id,
         }),
       });
 
       if (!metaRes.ok) {
+        await fetch(`/api/documents/upload?key=${encodeURIComponent(uploadResult.chemin_fichier)}`, {
+          method: "DELETE",
+        });
         const errData = await metaRes.json().catch(() => ({}));
         throw new Error(errData.error ?? "Erreur lors de l'enregistrement des métadonnées");
       }
@@ -397,6 +424,32 @@ export default function UploadPage() {
                     <option value="CONFIDENTIEL">Confidentiel</option>
                     <option value="SECRET">Secret</option>
                   </select>
+                </div>
+
+                <div className="sm:col-span-2 flex flex-col gap-2">
+                  <Label htmlFor="dossier">Dossier virtuel</Label>
+                  <select
+                    id="dossier"
+                    value={dossierId}
+                    onChange={(e) => setDossierId(e.target.value)}
+                    className="flex h-10 w-full rounded-md border border-border bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="Dossier virtuel"
+                  >
+                    <option value="">Aucun dossier</option>
+                    {dossiers.map((dossier) => (
+                      <option key={dossier.id} value={dossier.id}>
+                        {dossier.nom}
+                      </option>
+                    ))}
+                  </select>
+                  {canManageFolders && (
+                    <Input
+                      value={nouveauDossier}
+                      onChange={(e) => setNouveauDossier(e.target.value)}
+                      placeholder="Ou créer un dossier (nom)"
+                      aria-label="Nouveau dossier"
+                    />
+                  )}
                 </div>
 
                 {/* Champs optionnels */}

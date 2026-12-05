@@ -1,32 +1,28 @@
 /**
- * Couche d'accès à la base de données Supabase (PostgreSQL).
+ * Couche d'accès à la base Supabase (PostgreSQL via PostgREST).
  *
- * Utilise l'API PostgREST de Supabase pour exécuter les requêtes SQL.
- * Remplace `lib/db.ts` + `lib/cloudflare-bindings.ts` (D1).
- *
- * Variables d'environnement requises :
- *   SUPABASE_URL  - ex: https://xxx.supabase.co
- *   SUPABASE_KEY  - service_role key (admin)
+ * Les variables SUPABASE_URL et SUPABASE_KEY sont lues au moment de
+ * l'appel, pas au chargement du module, pour que le build puisse
+ * s'exécuter sans fichier d'environnement.
  */
 
-// ============================================================================
-// Configuration
-// ============================================================================
-
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_KEY = process.env.SUPABASE_KEY;
-
-if (!SUPABASE_URL || !SUPABASE_KEY) {
-  throw new Error("SUPABASE_URL et SUPABASE_KEY doivent être définis dans .env.local");
-}
-
-const BASE_URL = SUPABASE_URL.replace(/\/rest\/v1\/?$/, "");
-const HEADERS = {
-  "apikey": SUPABASE_KEY,
-  "Authorization": `Bearer ${SUPABASE_KEY}`,
+const HEADERS_BASE = {
   "Content-Type": "application/json",
-  "Prefer": "return=representation",
+  Accept: "application/json",
+  Prefer: "return=representation",
 };
+
+function credentials(): { base: string; key: string } {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_KEY;
+  if (!url || !key) {
+    throw new Error("SUPABASE_URL et SUPABASE_KEY doivent être définis");
+  }
+  return {
+    base: url.replace(/\/rest\/v1\/?$/, "").replace(/\/$/, ""),
+    key,
+  };
+}
 
 // ============================================================================
 // Types
@@ -91,138 +87,143 @@ export interface JournalAudit {
   utilisateur_id: number | null;
 }
 
-export interface UserRolePermission {
-  role_id: number;
-  permission_id: number;
-  roles: { nom: string };
-  permissions: { code: string };
+export interface QueryOptions {
+  filter?: Record<string, unknown>;
+  columns?: string;
+  order?: string;
+  limit?: number;
+  range?: [number, number];
+  /** Filtre PostgREST `or=(...)`, parenthèses incluses. */
+  or?: string;
+  /** Filtre PostgREST `and=(...)`, parenthèses incluses. */
+  and?: string;
 }
 
 // ============================================================================
-// Helpers HTTP
+// Construction des filtres
 // ============================================================================
+
+function applyFilter(params: URLSearchParams, filter: Record<string, unknown>) {
+  const add = (column: string, expression: string) => {
+    params.append(column, expression);
+  };
+
+  for (const [key, value] of Object.entries(filter)) {
+    if (key.includes(".")) {
+      const dot = key.indexOf(".");
+      const column = key.slice(0, dot);
+      const op = key.slice(dot + 1);
+      if (value === null || value === undefined) add(column, "is.null");
+      else if (op === "cs") {
+        const term = String(value).replace(/[*%,()\\]/g, " ").trim();
+        add(column, `ilike.*${term}*`);
+      } else add(column, `${op}.${value}`);
+      continue;
+    }
+
+    if (value === null || value === undefined) {
+      add(key, "is.null");
+      continue;
+    }
+
+    if (typeof value === "object") {
+      const spec = value as Record<string, unknown>;
+      if ("$eq" in spec) {
+        add(key, spec.$eq === null || spec.$eq === undefined ? "is.null" : `eq.${spec.$eq}`);
+      } else if ("$neq" in spec) add(key, `neq.${spec.$neq}`);
+      else if ("$gte" in spec) add(key, `gte.${spec.$gte}`);
+      else if ("$lte" in spec) add(key, `lte.${spec.$lte}`);
+      else if ("$gte_date" in spec) add(key, `gte.${spec.$gte_date}`);
+      else if ("$lte_date" in spec) add(key, `lte.${spec.$lte_date}`);
+      else if ("$ilike" in spec) add(key, `ilike.${spec.$ilike}`);
+      else if ("$in" in spec && Array.isArray(spec.$in) && spec.$in.length > 0) {
+        add(key, `in.(${spec.$in.join(",")})`);
+      }
+      continue;
+    }
+
+    add(key, `eq.${value}`);
+  }
+}
 
 async function supabaseRequest<T>(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   table: string,
-  options: {
-    filter?: Record<string, unknown>;
-    columns?: string;
-    order?: string;
-    limit?: number;
-    range?: [number, number];
-    json?: Record<string, unknown>;
-  } = {}
+  options: QueryOptions & { json?: Record<string, unknown> } = {}
 ): Promise<{ data: T | T[] | null; error?: string }> {
   try {
-    let url = `${BASE_URL}/rest/v1/${table}`;
+    const { base, key } = credentials();
+    let url = `${base}/rest/v1/${table}`;
     const params = new URLSearchParams();
 
-    // Columns
-    if (options.columns) {
-      params.set("columns", options.columns);
-    }
+    if (options.columns) params.set("select", options.columns);
+    if (options.filter) applyFilter(params, options.filter);
+    if (options.or) params.set("or", options.or);
+    if (options.and) params.set("and", options.and);
+    if (options.order) params.set("order", options.order);
+    if (options.limit) params.set("limit", String(options.limit));
 
-    // Filter (PostgREST syntax: col.op=value)
-    if (options.filter) {
-      for (const [key, value] of Object.entries(options.filter)) {
-        if (value === null || value === undefined) {
-          params.set(`${key}.is`, "true");
-        } else if (typeof value === "object" && value !== null && "$eq" in value) {
-          params.set(`${key}.eq`, String(value["$eq"]));
-        } else if (typeof value === "object" && value !== null && "$neq" in value) {
-          params.set(`${key}.neq`, String(value["$neq"]));
-        } else if (typeof value === "object" && value !== null && "$gte" in value) {
-          params.set(`${key}.gte`, String(value["$gte"]));
-        } else if (typeof value === "object" && value !== null && "$lte" in value) {
-          params.set(`${key}.lte`, String(value["$lte"]));
-        } else if (typeof value === "object" && value !== null && "$gte_date" in value) {
-          params.set(`${key}.gte`, String(value["$gte_date"]));
-        } else if (typeof value === "object" && value !== null && "$lte_date" in value) {
-          params.set(`${key}.lte`, String(value["$lte_date"]));
-        } else if (typeof value === "object" && value !== null && "$contains" in value) {
-          params.set(`${key}.cs`, String(value["$contains"]));
-        } else {
-          params.set(`${key}`, String(value));
-        }
-      }
-    }
+    if (params.toString()) url += `?${params.toString()}`;
 
-    // Order
-    if (options.order) {
-      params.set("order", options.order);
-    }
-
-    // Limit
-    if (options.limit) {
-      params.set("limit", String(options.limit));
-    }
-
-    // Range (pagination)
+    const headers: Record<string, string> = {
+      ...HEADERS_BASE,
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+    };
     if (options.range) {
       const [from, to] = options.range;
-      params.set("range", `${from}-${to}`);
-      params.set("Range-Unit", "items");
-    }
-
-    if (params.toString()) {
-      url += `?${params.toString()}`;
+      headers.Range = `${from}-${to}`;
+      headers["Range-Unit"] = "items";
     }
 
     const res = await fetch(url, {
       method,
-      headers: HEADERS,
-      ...(method !== "GET" && method !== "DELETE" && options.json ? { body: JSON.stringify(options.json) } : {}),
+      headers,
+      ...(method !== "GET" && method !== "DELETE" && options.json
+        ? { body: JSON.stringify(options.json) }
+        : {}),
     });
+
+    if (res.status === 416) return { data: [] };
 
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      return { data: null, error: `[${res.status}] ${body.substring(0, 200)}` };
+      return { data: null, error: `[${res.status}] ${body.substring(0, 300)}` };
     }
 
-    if (method === "DELETE") {
-      return { data: null };
-    }
+    if (method === "DELETE" || res.status === 204) return { data: null };
 
-    const data = await res.json();
-    return { data };
+    const text = await res.text();
+    if (!text) return { data: null };
+    return { data: JSON.parse(text) as T | T[] };
   } catch (err) {
     console.error(`Erreur Supabase ${method} ${table}:`, err);
     return { data: null, error: `Erreur réseau: ${err instanceof Error ? err.message : "unknown"}` };
   }
 }
 
-// ============================================================================
-// Fonctions publiques
-// ============================================================================
+function asArray<T>(data: T | T[] | null): T[] {
+  if (Array.isArray(data)) return data;
+  return data ? [data] : [];
+}
 
 /**
- * Requête SELECT avec filtres PostgREST.
- *
- * Exemple :
- *   dbQuery("documents", { filter: { est_suppile: { $eq: 0 }, type_document: { $eq: "PDF" } }, order: "date_document.desc", limit: 50 })
+ * Liste des lignes d'une table.
  */
 export async function dbQuery<T = Record<string, unknown>>(
   table: string,
-  options: {
-    filter?: Record<string, unknown>;
-    columns?: string;
-    order?: string;
-    limit?: number;
-    range?: [number, number];
-  } = {}
+  options: QueryOptions = {}
 ): Promise<T[]> {
   const result = await supabaseRequest<T>("GET", table, options);
   if (result.error) {
     console.error(`dbQuery error [${table}]:`, result.error);
     throw new Error(result.error);
   }
-  return Array.isArray(result.data) ? result.data : (result.data ? [result.data] : []);
+  return asArray(result.data);
 }
 
 /**
- * Requête SELECT avec filtre unique (eq).
- * Retourne un seul objet ou null.
+ * Une seule ligne, ou null.
  */
 export async function dbGet<T = Record<string, unknown>>(
   table: string,
@@ -237,13 +238,11 @@ export async function dbGet<T = Record<string, unknown>>(
     console.error(`dbGet error [${table}]:`, result.error);
     throw new Error(result.error);
   }
-  const arr = Array.isArray(result.data) ? result.data : (result.data ? [result.data] : []);
-  return arr[0] ?? null;
+  return asArray(result.data)[0] ?? null;
 }
 
 /**
- * INSERT dans une table.
- * Retourne l'objet créé (grâce à Prefer: return=representation).
+ * Insertion. Renvoie la ligne créée, ou null.
  */
 export async function dbInsert<T = Record<string, unknown>>(
   table: string,
@@ -254,51 +253,33 @@ export async function dbInsert<T = Record<string, unknown>>(
     console.error(`dbInsert error [${table}]:`, result.error);
     throw new Error(result.error);
   }
-  return Array.isArray(result.data) ? result.data[0] ?? null : result.data;
+  return asArray(result.data)[0] ?? null;
 }
 
 /**
- * UPDATE (PATCH) une ligne par filtre.
- * Retourne les lignes modifiées.
+ * Mise à jour des lignes qui correspondent au filtre.
  */
 export async function dbUpdate<T = Record<string, unknown>>(
   table: string,
   filter: Record<string, unknown>,
   updates: Record<string, unknown>
 ): Promise<T[]> {
-  const result = await supabaseRequest<T>("PATCH", table, {
-    filter,
-    json: updates,
-  });
+  const result = await supabaseRequest<T>("PATCH", table, { filter, json: updates });
   if (result.error) {
     console.error(`dbUpdate error [${table}]:`, result.error);
     throw new Error(result.error);
   }
-  return Array.isArray(result.data) ? result.data : (result.data ? [result.data] : []);
+  return asArray(result.data);
 }
 
 /**
- * DELETE une ligne par filtre.
+ * Suppression des lignes qui correspondent au filtre.
  */
-export async function dbDelete(
-  table: string,
-  filter: Record<string, unknown>
-): Promise<boolean> {
+export async function dbDelete(table: string, filter: Record<string, unknown>): Promise<boolean> {
   const result = await supabaseRequest("DELETE", table, { filter });
   if (result.error) {
     console.error(`dbDelete error [${table}]:`, result.error);
     throw new Error(result.error);
   }
   return true;
-}
-
-/**
- * Requête brute SQL via RPC (fonction stockée).
- * Utile pour les requêtes complexes non supportées par PostgREST.
- *
- * NOTE: Cette fonction nécessite une fonction RPC créée dans Supabase.
- * Pour l'instant, on utilise les filtres PostgREST.
- */
-export async function rawQuery<T = Record<string, unknown>>(_sql: string, _params: unknown[] = []): Promise<T[]> {
-  throw new Error("rawQuery n'est pas encore implémenté - utiliser dbQuery avec des filtres PostgREST");
 }

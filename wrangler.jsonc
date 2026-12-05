@@ -1,10 +1,23 @@
 {
   "name": "archive-numerique-ambassade",
   "compatibility_date": "2025-03-01",
-  "compatibility_flags": [
-    "nodejs_compat"
-  ],
+  "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true
-  }
+  },
+  // L'application s'exécute sur Supabase (voir docs/setup.md).
+  // Ces bindings sont des exemples à identifiant nul, pour un futur déploiement Cloudflare.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "archive-numerique",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "archive-numerique-fichiers"
+    }
+  ]
 }

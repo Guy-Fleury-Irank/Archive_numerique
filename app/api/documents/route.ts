@@ -1,81 +1,69 @@
 /**
- * Route API — Liste des documents et création (/api/documents).
- *
- * GET : liste filtrée avec recherche, type, confidentialité.
- * POST : création d'un document (métadonnées uniquement).
- * Requiert une session valide.
+ * Liste et création des documents.
+ * La lecture est limitée au périmètre du rôle (public, ou confidentiel).
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { verifyToken, SESSION_COOKIE_NAME } from "@/lib/auth";
-import { dbQuery, dbInsert } from "@/lib/supabase-db";
+import { dbQuery, dbInsert, dbGet } from "@/lib/supabase-db";
 import { getAuthenticatedUser, hasPermission } from "@/lib/session";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
+import { documentScope, sanitizeSearchTerm, withOwners } from "@/lib/access";
+import { isSafeStorageKey, storageObjectExists } from "@/lib/storage";
 
-// ============================================================================
-// GET — Liste filtrée
-// ============================================================================
+async function requireUser(request: NextRequest) {
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value ?? null;
+  const user = await getAuthenticatedUser(token);
+  if (!user || Number(user.actif) !== 1) return null;
+  return user;
+}
 
 export async function GET(request: NextRequest) {
-  const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!sessionCookie) {
-    return NextResponse.json({ error: "Non authentifie" }, { status: 401 });
-  }
+  const user = await requireUser(request);
+  if (!user) return NextResponse.json({ error: "Non authentifie" }, { status: 401 });
 
-  const payload = await verifyToken(sessionCookie);
-  if (!payload) {
-    return NextResponse.json({ error: "Session invalide" }, { status: 401 });
-  }
-
-  const user = await getAuthenticatedUser(sessionCookie);
-  if (!user || user.actif !== 1) {
-    return NextResponse.json({ error: "Utilisateur non authentifie" }, { status: 401 });
+  const scope = await documentScope(user, 0);
+  if (!scope.allowed) {
+    return NextResponse.json({ documents: [], pagination: { page: 1, limit: 20, total: 0, pages: 0 } });
   }
 
   const { searchParams } = new URL(request.url);
-  const search = searchParams.get("search") ?? "";
+  const search = sanitizeSearchTerm(searchParams.get("search") ?? searchParams.get("q") ?? "");
   const type = searchParams.get("type");
-  const confidentialite = searchParams.get("confidentialite");
-  const page = parseInt(searchParams.get("page") ?? "1", 10);
-  const limit = parseInt(searchParams.get("limit") ?? "20", 10);
+  const confidentialite = searchParams.get("confidentialite") ?? searchParams.get("conf");
+  const page = Math.max(1, parseInt(searchParams.get("page") ?? "1", 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") ?? "20", 10) || 20));
 
-  // Permission check pour documents confidentiels
-  if (!await hasPermission(user, "documents.read_confidential")) {
-    // Filtrer hors des documents confidentiels/secret
-    if (!confidentialite || confidentialite !== "CONFIDENTIEL" && confidentialite !== "SECRET") {
-      // Si l'utilisateur n'a pas accès aux documents confidentiels, filtrer
-    }
-  }
+  const filter: Record<string, unknown> = { ...scope.filter };
+  if (type) filter.type_document = { $eq: type };
+  if (confidentialite) filter.niveau_confidentialite = { $eq: confidentialite };
+  if (search) filter.titre = { $ilike: `*${search}*` };
 
   try {
-    const filter: Record<string, unknown> = { est_suppile: { $eq: 0 } };
+    const [rows, totalRows] = await Promise.all([
+      dbQuery("documents", {
+        filter,
+        or: scope.or,
+        order: "date_archivage.desc",
+        range: [(page - 1) * limit, page * limit - 1],
+      }),
+      dbQuery<{ id: number }>("documents", {
+        columns: "id",
+        filter,
+        or: scope.or,
+      }),
+    ]);
 
-    if (search) {
-      filter["titre.cs"] = search;
-    }
-    if (type) {
-      filter["type_document.eq"] = type;
-    }
-    if (confidentialite) {
-      filter["niveau_confidentialite.eq"] = confidentialite;
-    }
-
-    const documents = await dbQuery("documents", {
-      filter,
-      order: "date_archivage.desc",
-      range: [(page - 1) * limit, page * limit - 1],
-    });
-
-    const total = await dbQuery<{ id: number }>("documents", {
-      filter: { est_suppile: { $eq: 0 } },
-    });
+    const documents = await withOwners(
+      rows as { archive_par: number | null }[]
+    );
 
     return NextResponse.json({
       documents,
       pagination: {
         page,
         limit,
-        total: total.length,
-        pages: Math.ceil(total.length / limit),
+        total: totalRows.length,
+        pages: Math.ceil(totalRows.length / limit),
       },
     });
   } catch (err) {
@@ -84,43 +72,27 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// ============================================================================
-// POST — Création de métadonnées document
-// ============================================================================
-
 export async function POST(request: NextRequest) {
-  const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!sessionCookie) {
-    return NextResponse.json({ error: "Non authentifie" }, { status: 401 });
-  }
+  const user = await requireUser(request);
+  if (!user) return NextResponse.json({ error: "Non authentifie" }, { status: 401 });
 
-  const payload = await verifyToken(sessionCookie);
-  if (!payload) {
-    return NextResponse.json({ error: "Session invalide" }, { status: 401 });
-  }
-
-  const user = await getAuthenticatedUser(sessionCookie);
-  if (!user || user.actif !== 1) {
-    return NextResponse.json({ error: "Utilisateur non authentifie" }, { status: 401 });
-  }
-
-  // Permission check
-  if (!await hasPermission(user, "documents.upload")) {
+  if (!(await hasPermission(user, "documents.upload"))) {
     return NextResponse.json({ error: "Permission refusee" }, { status: 403 });
   }
 
   let body: {
-    titre: string;
+    titre?: string;
     description?: string;
-    date_document: string;
-    type_document: string;
-    chemin_fichier: string;
-    niveau_confidentialite: string;
+    date_document?: string;
+    type_document?: string;
+    chemin_fichier?: string;
+    niveau_confidentialite?: string;
     expediteur?: string;
     destinataire?: string;
     reference?: string;
     mots_cles?: string;
     dossier_id?: number | null;
+    taille?: number;
   };
 
   try {
@@ -136,36 +108,49 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Validation type_document
   const validTypes = ["PDF", "WORD", "EXCEL", "IMAGE"];
   if (!validTypes.includes(body.type_document)) {
     return NextResponse.json({ error: "Type de document invalide" }, { status: 400 });
   }
 
-  // Validation confidentialite
   const validConf = ["PUBLIC_INTERNE", "CONFIDENTIEL", "SECRET"];
-  if (!validConf.includes(body.niveau_confidentialite)) {
+  const confidentialite = body.niveau_confidentialite ?? "PUBLIC_INTERNE";
+  if (!validConf.includes(confidentialite)) {
     return NextResponse.json({ error: "Niveau de confidentialite invalide" }, { status: 400 });
   }
 
+  if (!isSafeStorageKey(body.chemin_fichier)) {
+    return NextResponse.json({ error: "Chemin de fichier invalide" }, { status: 400 });
+  }
+
   try {
+    const exists = await storageObjectExists(body.chemin_fichier);
+    if (!exists) {
+      return NextResponse.json({ error: "Fichier introuvable dans le stockage" }, { status: 400 });
+    }
+
+    const already = await dbGet("documents", "chemin_fichier", body.chemin_fichier);
+    if (already) {
+      return NextResponse.json({ error: "Ce fichier est deja archive" }, { status: 409 });
+    }
+
+    const taille = Number(body.taille);
     const doc = await dbInsert("documents", {
-      titre: body.titre,
-      description: body.description ?? null,
+      titre: body.titre.trim(),
+      description: body.description?.trim() || null,
       date_document: body.date_document,
       type_document: body.type_document,
       chemin_fichier: body.chemin_fichier,
-      niveau_confidentialite: body.niveau_confidentialite,
-      expediteur: body.expediteur ?? null,
-      destinataire: body.destinataire ?? null,
-      reference: body.reference ?? null,
-      mots_cles: body.mots_cles ?? null,
-      dossier_id: body.dossier_id ?? null,
+      niveau_confidentialite: confidentialite,
+      expediteur: body.expediteur?.trim() || null,
+      destinataire: body.destinataire?.trim() || null,
+      reference: body.reference?.trim() || null,
+      mots_cles: body.mots_cles?.trim() || null,
+      dossier_id: body.dossier_id ? Number(body.dossier_id) : null,
       archive_par: user.id,
-      taille: 0,
+      taille: Number.isFinite(taille) && taille >= 0 ? Math.floor(taille) : 0,
     });
 
-    // Journal d'audit
     await dbInsert("journal_audit", {
       action: "documents.create",
       details: `Document cree : ${body.titre}`,

@@ -61,16 +61,16 @@ export default function SearchPage() {
     try {
       const params = new URLSearchParams();
       if (q) params.set("q", q);
-      if (dateFrom) params.set("from", dateFrom);
-      if (dateTo) params.set("to", dateTo);
+      if (dateFrom) params.set("date_debut", dateFrom);
+      if (dateTo) params.set("date_fin", dateTo);
       if (typeDoc) params.set("type", typeDoc);
-      if (confLevel) params.set("conf", confLevel);
-      if (expediteur) params.set("exp", expediteur);
+      if (confLevel) params.set("confidentialite", confLevel);
+      if (expediteur) params.set("expediteur", expediteur);
 
       const res = await fetch(`/api/search?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setResults(data);
+        setResults(Array.isArray(data) ? data : (data.documents ?? []));
       }
     } catch {
       // erreur reseau

@@ -5,7 +5,7 @@
  * Récupère ensuite les données complètes de l'utilisateur depuis Supabase.
  */
 
-import { verifyToken, type SessionPayload } from "./auth";
+import { verifyToken } from "./jwt";
 import { dbGet, dbQuery } from "./supabase-db";
 
 /**
@@ -45,10 +45,16 @@ export async function getAuthenticatedUser(
     const role = await dbGet<{ nom: string }>("roles", "id", user.role_id);
     if (!role) return null;
 
+    const row = user as AuthUser & { mot_de_passe?: string };
     return {
-      ...user,
-      name: `${user.nom} ${user.prenom}`,
+      id: Number(row.id),
+      email: row.email,
+      nom: row.nom,
+      prenom: row.prenom,
+      name: `${row.nom} ${row.prenom}`,
+      role_id: Number(row.role_id),
       role_nom: role.nom,
+      actif: Number(row.actif),
     };
   } catch {
     return null;
@@ -64,10 +70,10 @@ export async function getAuthenticatedUser(
 export async function getRolePermissions(role_id: number): Promise<string[]> {
   try {
     // On récupère role_permissions avec les codes de permissions via une jointure
-    const rows = await dbQuery<{ permission_id: number; permissions_code: string }>(
+    const rows = await dbQuery<{ permission_id: number; permissions?: { code?: string } }>(
       "role_permissions",
       {
-        columns: "role_id, permissions (code)",
+        columns: "permission_id,permissions(code)",
         filter: { role_id: { $eq: role_id } },
       }
     );
