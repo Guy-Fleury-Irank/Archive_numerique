@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   FileArchive,
   Search,
+  ScrollText,
   Settings,
   Trash2,
   Upload,
@@ -38,6 +39,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Corbeille",
     icon: Trash2,
     allow: (p) => p.includes("trash.restore") || p.includes("documents.delete"),
+  },
+  {
+    href: "/audit",
+    label: "Journal",
+    icon: ScrollText,
+    allow: (p) => p.includes("audit.read"),
   },
   {
     href: "/settings",
