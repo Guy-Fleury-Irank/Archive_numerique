@@ -23,4 +23,31 @@
 - Dossier virtuel optionnel à l'archivage.
 - Route de test Supabase retirée (elle exposait des e-mails).
 
-Non couvert : écran du journal d'audit, sauvegardes, édition d'un rôle déjà créé. Ces tables existent, il n'y a pas encore d'interface.
+Non couvert au 2026-12-04 : écran du journal d'audit, sauvegardes, édition d'un rôle déjà créé.
+
+## Reprise — lire ceci en premier
+
+Dernière mise à jour : 2026-12-07. Branche `master` du dépôt GitHub.
+
+### Déjà poussé
+
+1. `42f8232` — connexion HS256, middleware, confidentialité, corbeille, téléchargement, dossiers, écran et API alignés.
+2. `3444aa1` — page Journal (`/audit`) et `GET /api/audit` pour la permission `audit.read`.
+3. Édition dans Paramètres : permissions d'un rôle personnalisé (`PATCH /api/roles`) et rôle / activation d'un compte (`PATCH /api/users`). Un rôle système ne change pas de permissions. On ne peut pas désactiver son propre compte.
+4. Sauvegardes : `GET` et `POST /api/backups`, page `/backups`. Le statut enregistré est `DEMANDEE`. Aucun fichier n'est exporté.
+5. Bouton de déconnexion dans la barre latérale.
+
+### Prochaine étape (commencer ici)
+
+1. Cases à cocher des permissions dans le formulaire « Nouveau rôle » (aujourd'hui elles ne sont disponibles qu'après création, via Modifier).
+2. Export réel d'une sauvegarde (fichiers du seau `documents` + lignes). Ne passer le statut à `REUSSIE` qu'une fois le fichier écrit. `chemin` doit alors pointer vers cet export.
+3. Le test `tests/schema.test.mjs` attend 33 liens rôle-permission ; le SQL en insère 24. Ne pas élargir la matrice sans décision.
+
+### Ne pas refaire
+
+- Ne pas réécrire l'authentification ni le filtre de confidentialité.
+- Ne pas marquer une sauvegarde `REUSSIE` sans fichier.
+
+### Pour lancer
+
+`.env.local` depuis `.env.example`, migration `migrations/0002_supabase_schema.sql`, seau privé `documents`, puis `node scripts/seed-admin.mjs`. L'administrateur gère les comptes et ne voit pas les documents.

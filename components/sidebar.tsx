@@ -5,7 +5,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Archive,
+  Database,
   LayoutDashboard,
+  LogOut,
   FileArchive,
   Search,
   ScrollText,
@@ -45,6 +47,12 @@ const NAV_ITEMS: NavItem[] = [
     label: "Journal",
     icon: ScrollText,
     allow: (p) => p.includes("audit.read"),
+  },
+  {
+    href: "/backups",
+    label: "Sauvegardes",
+    icon: Database,
+    allow: (p) => p.includes("backups.manage"),
   },
   {
     href: "/settings",
@@ -129,11 +137,22 @@ export function Sidebar() {
             {user ? user.nom.charAt(0) : "?"}
           </div>
           {!collapsed && (
-            <div className="flex min-w-0 flex-col">
+            <div className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-xs font-medium">{user?.name ?? "…"}</span>
               <span className="truncate text-[10px] text-muted-foreground">{user?.role_nom}</span>
             </div>
           )}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Se déconnecter"
+            onClick={async () => {
+              await fetch("/api/auth/logout", { method: "POST" });
+              window.location.assign("/login");
+            }}
+          >
+            <LogOut className="size-4" />
+          </Button>
         </div>
       </div>
     </aside>

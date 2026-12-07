@@ -44,6 +44,13 @@ interface UserRow {
   date_creation: string;
 }
 
+interface PermissionRow {
+  id: number;
+  code: string;
+  libelle: string;
+  categorie?: string;
+}
+
 interface RoleRow {
   id: number;
   nom: string;
@@ -51,6 +58,7 @@ interface RoleRow {
   est_systeme: number;
   actif: number;
   utilisateur_count: number;
+  permissions?: PermissionRow[];
 }
 
 // ============================================================================
@@ -62,6 +70,7 @@ export default function SettingsPage() {
   const [tab, setTab] = useState<"users" | "roles">("users");
   const [users, setUsers] = useState<UserRow[]>([]);
   const [roles, setRoles] = useState<RoleRow[]>([]);
+  const [catalogue, setCatalogue] = useState<PermissionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [showCreateRole, setShowCreateRole] = useState(false);
@@ -73,6 +82,14 @@ export default function SettingsPage() {
   // Formulaire de creation role
   const [newRole, setNewRole] = useState({ nom: "", description: "" });
   const [creatingRole, setCreatingRole] = useState(false);
+  const [editRole, setEditRole] = useState<RoleRow | null>(null);
+  const [editPerms, setEditPerms] = useState<string[]>([]);
+  const [editDescription, setEditDescription] = useState("");
+  const [savingRole, setSavingRole] = useState(false);
+  const [editUser, setEditUser] = useState<UserRow | null>(null);
+  const [editUserRole, setEditUserRole] = useState("");
+  const [editUserActif, setEditUserActif] = useState(true);
+  const [savingUser, setSavingUser] = useState(false);
 
   useEffect(() => {
     fetchData();
@@ -86,7 +103,11 @@ export default function SettingsPage() {
         fetch("/api/roles"),
       ]);
       if (usersRes.ok) setUsers(await usersRes.json());
-      if (rolesRes.ok) setRoles(await rolesRes.json());
+      if (rolesRes.ok) {
+        const data = await rolesRes.json();
+        setRoles(Array.isArray(data) ? data : (data.roles ?? []));
+        setCatalogue(Array.isArray(data?.permissions) ? data.permissions : []);
+      }
     } catch {
       toast.error("Erreur", { description: "Impossible de charger les donnees." });
     } finally {
@@ -185,6 +206,7 @@ export default function SettingsPage() {
                     <TableHead>Rôle</TableHead>
                     <TableHead>Statut</TableHead>
                     <TableHead>Date de création</TableHead>
+                    <TableHead></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -201,6 +223,20 @@ export default function SettingsPage() {
                         </Badge>
                       </TableCell>
                       <TableCell>{new Date(u.date_creation).toLocaleDateString("fr-FR")}</TableCell>
+                      <TableCell>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            const match = roles.find((r) => r.nom === u.role_nom);
+                            setEditUser(u);
+                            setEditUserRole(match ? String(match.id) : "");
+                            setEditUserActif(u.actif === 1);
+                          }}
+                        >
+                          Modifier
+                        </Button>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -240,6 +276,7 @@ export default function SettingsPage() {
                     <TableHead>Description</TableHead>
                     <TableHead>Utilisateurs</TableHead>
                     <TableHead>Type</TableHead>
+                    <TableHead></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -252,6 +289,19 @@ export default function SettingsPage() {
                         <Badge variant={r.est_systeme === 1 ? "secondary" : "outline"}>
                           {r.est_systeme === 1 ? "Système" : "Personnalisé"}
                         </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setEditRole(r);
+                            setEditDescription(r.description ?? "");
+                            setEditPerms((r.permissions ?? []).map((p) => p.code));
+                          }}
+                        >
+                          Modifier
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -359,6 +409,145 @@ export default function SettingsPage() {
               }
             }}>
               {creatingRole ? "Création…" : "Créer"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={editRole !== null} onOpenChange={(open) => !open && setEditRole(null)}>
+        <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Modifier {editRole?.nom}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {editRole?.est_systeme === 1
+                ? "Rôle système : la description peut changer, pas les permissions."
+                : "Cochez les permissions de ce rôle."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label>Description</Label>
+              <Input value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+            </div>
+            {editRole?.est_systeme !== 1 && (
+              <div className="flex flex-col gap-2">
+                {catalogue.map((perm) => (
+                  <label key={perm.code} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={editPerms.includes(perm.code)}
+                      onChange={(e) =>
+                        setEditPerms((current) =>
+                          e.target.checked ? [...current, perm.code] : current.filter((code) => code !== perm.code)
+                        )
+                      }
+                    />
+                    <span>{perm.libelle}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                if (!editRole) return;
+                setSavingRole(true);
+                try {
+                  const res = await fetch("/api/roles", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      id: editRole.id,
+                      description: editDescription,
+                      permissions: editPerms,
+                    }),
+                  });
+                  if (res.ok) {
+                    toast.success("Rôle mis à jour");
+                    setEditRole(null);
+                    fetchData();
+                  } else {
+                    const data = await res.json().catch(() => ({}));
+                    toast.error("Erreur", { description: data.error });
+                  }
+                } catch {
+                  toast.error("Erreur réseau");
+                } finally {
+                  setSavingRole(false);
+                }
+              }}
+            >
+              {savingRole ? "Enregistrement…" : "Enregistrer"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={editUser !== null} onOpenChange={(open) => !open && setEditUser(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {editUser ? `${editUser.prenom} ${editUser.nom}` : "Compte"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>Changez le rôle ou désactivez le compte.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label>Rôle</Label>
+              <select
+                value={editUserRole}
+                onChange={(e) => setEditUserRole(e.target.value)}
+                className="flex h-10 rounded-md border border-border bg-background px-3 py-2 text-sm"
+              >
+                <option value="">Sélectionner un rôle</option>
+                {roles.filter((r) => r.actif === 1).map((r) => (
+                  <option key={r.id} value={r.id}>{r.nom}</option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={editUserActif}
+                onChange={(e) => setEditUserActif(e.target.checked)}
+              />
+              Compte actif
+            </label>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                if (!editUser || !editUserRole) return;
+                setSavingUser(true);
+                try {
+                  const res = await fetch("/api/users", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      id: editUser.id,
+                      role_id: Number(editUserRole),
+                      actif: editUserActif ? 1 : 0,
+                    }),
+                  });
+                  if (res.ok) {
+                    toast.success("Compte mis à jour");
+                    setEditUser(null);
+                    fetchData();
+                  } else {
+                    const data = await res.json().catch(() => ({}));
+                    toast.error("Erreur", { description: data.error });
+                  }
+                } catch {
+                  toast.error("Erreur réseau");
+                } finally {
+                  setSavingUser(false);
+                }
+              }}
+            >
+              {savingUser ? "Enregistrement…" : "Enregistrer"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

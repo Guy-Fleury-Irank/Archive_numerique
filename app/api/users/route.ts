@@ -9,7 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth";
 import { hashPassword } from "@/lib/auth";
-import { dbQuery, dbInsert } from "@/lib/supabase-db";
+import { dbQuery, dbInsert, dbUpdate } from "@/lib/supabase-db";
 import { getAuthenticatedUser, hasPermission } from "@/lib/session";
 
 // ============================================================================
@@ -116,5 +116,55 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     console.error("Erreur creation utilisateur:", err);
     return NextResponse.json({ error: "Erreur lors de la creation" }, { status: 500 });
+  }
+}
+
+/**
+ * Change le rôle ou l'état actif d'un compte. On ne peut pas se désactiver soi-même.
+ */
+export async function PATCH(request: NextRequest) {
+  const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  if (!sessionCookie) {
+    return NextResponse.json({ error: "Non authentifie" }, { status: 401 });
+  }
+
+  const user = await getAuthenticatedUser(sessionCookie);
+  if (!user || user.actif !== 1) {
+    return NextResponse.json({ error: "Utilisateur non authentifie" }, { status: 401 });
+  }
+  if (!(await hasPermission(user, "users.manage"))) {
+    return NextResponse.json({ error: "Permission refusee" }, { status: 403 });
+  }
+
+  let body: { id?: number; role_id?: number; actif?: number };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Requete invalide" }, { status: 400 });
+  }
+
+  const id = Number(body.id);
+  const roleId = Number(body.role_id);
+  const actif = Number(body.actif) === 1 ? 1 : 0;
+  if (!id || !roleId) {
+    return NextResponse.json({ error: "Compte ou role invalide" }, { status: 400 });
+  }
+  if (id === Number(user.id) && actif === 0) {
+    return NextResponse.json({ error: "Vous ne pouvez pas desactiver votre propre compte" }, { status: 400 });
+  }
+
+  const roles = await dbQuery<{ id: number }>("roles", {
+    columns: "id",
+    filter: { id: { $eq: roleId } },
+    limit: 1,
+  });
+  if (!roles[0]) return NextResponse.json({ error: "Role introuvable" }, { status: 404 });
+
+  try {
+    await dbUpdate("utilisateurs", { id: { $eq: id } }, { role_id: roleId, actif });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Erreur maj utilisateur:", err);
+    return NextResponse.json({ error: "Erreur lors de la mise a jour" }, { status: 500 });
   }
 }
