@@ -81,6 +81,7 @@ export default function SettingsPage() {
 
   // Formulaire de creation role
   const [newRole, setNewRole] = useState({ nom: "", description: "" });
+  const [newRolePerms, setNewRolePerms] = useState<string[]>([]);
   const [creatingRole, setCreatingRole] = useState(false);
   const [editRole, setEditRole] = useState<RoleRow | null>(null);
   const [editPerms, setEditPerms] = useState<string[]>([]);
@@ -365,7 +366,7 @@ export default function SettingsPage() {
 
       {/* --- Dialog : nouveau rôle --- */}
       <AlertDialog open={showCreateRole} onOpenChange={(open) => !open && setShowCreateRole(false)}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>Nouveau rôle</AlertDialogTitle>
             <AlertDialogDescription>
@@ -381,6 +382,22 @@ export default function SettingsPage() {
               <Label>Description</Label>
               <Input value={newRole.description} onChange={(e) => setNewRole((p) => ({ ...p, description: e.target.value }))} placeholder="Usage prévu…" />
             </div>
+            <div className="flex flex-col gap-2">
+              {catalogue.map((perm) => (
+                <label key={perm.code} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={newRolePerms.includes(perm.code)}
+                    onChange={(e) =>
+                      setNewRolePerms((current) =>
+                        e.target.checked ? [...current, perm.code] : current.filter((code) => code !== perm.code)
+                      )
+                    }
+                  />
+                  <span>{perm.libelle}</span>
+                </label>
+              ))}
+            </div>
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel>Annuler</AlertDialogCancel>
@@ -391,12 +408,13 @@ export default function SettingsPage() {
                 const res = await fetch("/api/roles", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(newRole),
+                  body: JSON.stringify({ ...newRole, permissions: newRolePerms }),
                 });
                 if (res.ok) {
                   toast.success("Rôle créé");
                   setShowCreateRole(false);
                   setNewRole({ nom: "", description: "" });
+                  setNewRolePerms([]);
                   fetchData();
                 } else {
                   const data = await res.json().catch(() => ({}));

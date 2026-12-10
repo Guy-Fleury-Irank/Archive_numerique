@@ -56,7 +56,18 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-7xl items-center justify-center px-4 py-10 sm:px-6 lg:px-8">
+    <main className="grid min-h-screen lg:grid-cols-2">
+      <section className="hidden flex-col justify-between bg-primary p-10 text-primary-foreground lg:flex">
+        <p className="text-sm font-medium tracking-wide">République du Burundi</p>
+        <div className="max-w-md">
+          <h1 className="text-4xl font-bold tracking-tight">Archive numérique</h1>
+          <p className="mt-4 text-sm leading-relaxed text-primary-foreground/80">
+            Ambassade du Burundi à Moscou. Les documents restent privés, et chacun ne voit que ce que son rôle autorise.
+          </p>
+        </div>
+        <p className="text-xs text-primary-foreground/70">Usage interne</p>
+      </section>
+      <section className="flex items-center justify-center bg-background px-4 py-10">
       <Card className="w-full max-w-md shadow-sm">
         <CardHeader className="text-center">
           <div className="mx-auto mb-2 flex size-10 items-center justify-center rounded-lg bg-primary">
@@ -108,6 +119,7 @@ export default function LoginPage() {
           </CardFooter>
         </form>
       </Card>
+      </section>
     </main>
   );
 }

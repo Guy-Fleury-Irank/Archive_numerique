@@ -34,6 +34,13 @@ export function isSafeStorageKey(key: string): boolean {
 }
 
 /**
+ * Clé d'une sauvegarde : backups/annee/mois/uuid.zip
+ */
+export function isSafeBackupKey(key: string): boolean {
+  return /^backups\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.zip$/i.test(key);
+}
+
+/**
  * Indique si l'objet existe dans le seau.
  */
 export async function storageObjectExists(key: string): Promise<boolean> {
@@ -68,4 +75,19 @@ export async function downloadStorageObject(
     bytes: await data.arrayBuffer(),
     contentType: data.type || "application/octet-stream",
   };
+}
+
+/**
+ * Envoie un objet dans le seau privé.
+ */
+export async function uploadStorageObject(
+  key: string,
+  bytes: Uint8Array,
+  contentType: string
+): Promise<void> {
+  const { error } = await getSupabaseAdmin().storage.from(STORAGE_BUCKET).upload(key, bytes, {
+    contentType,
+    upsert: false,
+  });
+  if (error) throw new Error(error.message);
 }

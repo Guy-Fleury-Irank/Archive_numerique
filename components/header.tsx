@@ -30,8 +30,11 @@ interface HeaderProps {
 const PATH_LABELS: Record<string, string> = {
   dashboard: "Tableau de bord",
   archives: "Archives",
+  upload: "Archiver",
   search: "Recherche",
   trash: "Corbeille",
+  audit: "Journal",
+  backups: "Sauvegardes",
   settings: "Paramètres",
 };
 

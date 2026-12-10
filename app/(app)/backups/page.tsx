@@ -20,6 +20,7 @@ interface BackupRow {
   type: string;
   statut: string;
   taille: number;
+  chemin: string | null;
 }
 
 export default function BackupsPage() {
@@ -53,7 +54,7 @@ export default function BackupsPage() {
         toast.error("Demande refusée", { description: data.error });
         return;
       }
-      toast.success("Demande enregistrée", { description: "Aucun fichier n'a été exporté." });
+      toast.success("Sauvegarde écrite", { description: "Le fichier ZIP est prêt à télécharger." });
       const data = await load();
       setRows(Array.isArray(data) ? data : []);
     } catch {
@@ -64,16 +65,16 @@ export default function BackupsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Sauvegardes</h1>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Sauvegardes</h1>
           <p className="text-sm text-muted-foreground">
-            Une demande est notée ici. La copie des fichiers n'est pas encore faite.
+            Une sauvegarde réussie est un fichier ZIP dans le stockage privé.
           </p>
         </div>
         <Button onClick={ask} disabled={asking}>
-          {asking ? "Envoi…" : "Demander une sauvegarde"}
+          {asking ? "Écriture…" : "Lancer une sauvegarde"}
         </Button>
       </div>
 
@@ -83,7 +84,7 @@ export default function BackupsPage() {
             <Database className="size-4" />
             Historique
           </CardTitle>
-          <CardDescription>Le statut DEMANDEE signifie qu'aucun export n'a eu lieu.</CardDescription>
+          <CardDescription>REUSSIE signifie que le ZIP a bien été écrit. ECHEC : rien à télécharger.</CardDescription>
         </CardHeader>
         <CardContent>
           {loading ? (
@@ -98,6 +99,7 @@ export default function BackupsPage() {
                   <TableHead>Type</TableHead>
                   <TableHead>Statut</TableHead>
                   <TableHead>Taille</TableHead>
+                  <TableHead></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -109,6 +111,15 @@ export default function BackupsPage() {
                       <Badge variant="secondary">{row.statut}</Badge>
                     </TableCell>
                     <TableCell>{row.taille}</TableCell>
+                    <TableCell>
+                      {row.statut === "REUSSIE" ? (
+                        <Button size="sm" variant="outline" asChild>
+                          <a href={`/api/backups/${row.id}/download`}>Télécharger</a>
+                        </Button>
+                      ) : (
+                        <span className="text-sm text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
