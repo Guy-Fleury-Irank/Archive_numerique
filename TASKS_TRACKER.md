@@ -51,9 +51,15 @@ Dernière mise à jour : 2026-12-07. Branche `master` du dépôt GitHub.
 - Ne pas réécrire l'authentification ni le filtre de confidentialité.
 - Ne pas marquer une sauvegarde `REUSSIE` sans clé `backups/année/mois/uuid.zip`.
 
-### Pourcentage (2026-12-10)
+### Contrôle réel (2026-12-12)
 
-**88 %** du périmètre de présentation. Pas prêt à faire tester : l'export n'a pas été exécuté contre le Supabase réel, et les dossiers, le mot de passe et le mobile restent ouverts.
+La base `archive-ambassade` a été lue avec la clé secrète. Les tables et le seau privé `documents` étaient déjà là. La table des comptes était vide : trois comptes de démonstration ont été créés (administrateur, ambassadeur, secrétaire). Les mots de passe ne sont pas dans ce dépôt.
+
+Vérifié en ligne : connexion, dépôt d'un fichier, création, recherche, renommage, corbeille, restauration, téléchargement, journal, sauvegarde ZIP réellement écrite. L'administrateur ne voit aucun document. La secrétaire voit le document public et reçoit un refus sur le document confidentiel et sur la gestion des comptes.
+
+### Pourcentage (2026-12-12)
+
+**92 %** du périmètre de présentation. Le cahier demandé (connexion, archivage, actions selon le rôle) fonctionne sur la base réelle. Il reste l'écran des dossiers, le changement de mot de passe, et le menu sur téléphone.
 
 ### Pour lancer
 
