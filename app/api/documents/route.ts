@@ -134,6 +134,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Ce fichier est deja archive" }, { status: 409 });
     }
 
+    const dossierId = body.dossier_id ? Number(body.dossier_id) : null;
+    if (dossierId) {
+      const dossier = await dbGet<{ statut: string }>("dossiers", "id", dossierId);
+      if (!dossier) return NextResponse.json({ error: "Dossier introuvable" }, { status: 400 });
+      if (dossier.statut === "CLOS") {
+        return NextResponse.json({ error: "Ce dossier est clos" }, { status: 400 });
+      }
+    }
+
     const taille = Number(body.taille);
     const doc = await dbInsert("documents", {
       titre: body.titre.trim(),
@@ -146,7 +155,7 @@ export async function POST(request: NextRequest) {
       destinataire: body.destinataire?.trim() || null,
       reference: body.reference?.trim() || null,
       mots_cles: body.mots_cles?.trim() || null,
-      dossier_id: body.dossier_id ? Number(body.dossier_id) : null,
+      dossier_id: dossierId,
       archive_par: user.id,
       taille: Number.isFinite(taille) && taille >= 0 ? Math.floor(taille) : 0,
     });

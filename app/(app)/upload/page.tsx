@@ -51,7 +51,7 @@ export default function UploadPage() {
   const router = useRouter();
   const canManageFolders = user?.permissions?.includes("folders.manage") ?? false;
 
-  const [dossiers, setDossiers] = useState<{ id: number; nom: string }[]>([]);
+  const [dossiers, setDossiers] = useState<{ id: number; nom: string; statut?: string }[]>([]);
   const [dossierId, setDossierId] = useState("");
   const [nouveauDossier, setNouveauDossier] = useState("");
 
@@ -78,7 +78,7 @@ export default function UploadPage() {
   useEffect(() => {
     fetch("/api/dossiers")
       .then((res) => (res.ok ? res.json() : []))
-      .then((rows) => setDossiers(Array.isArray(rows) ? rows : []))
+      .then((rows) => setDossiers(Array.isArray(rows) ? rows.filter((row) => row.statut !== "CLOS") : []))
       .catch(() => setDossiers([]));
   }, []);
 

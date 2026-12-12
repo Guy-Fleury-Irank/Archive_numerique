@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   FileArchive,
+  FolderOpen,
   Search,
   ScrollText,
   Settings,
@@ -35,6 +36,12 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Tableau de bord", icon: LayoutDashboard },
   { href: "/archives", label: "Archives", icon: FileArchive },
   { href: "/upload", label: "Archiver", icon: Upload, allow: (p) => p.includes("documents.upload") },
+  {
+    href: "/dossiers",
+    label: "Dossiers",
+    icon: FolderOpen,
+    allow: (p) => p.includes("documents.read") || p.includes("folders.manage"),
+  },
   { href: "/search", label: "Recherche", icon: Search },
   {
     href: "/trash",
@@ -84,7 +91,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "flex h-screen flex-col border-r border-border bg-card transition-all duration-200",
+        "hidden h-screen flex-col border-r border-border bg-card transition-all duration-200 md:flex",
         collapsed ? "w-16" : "w-64"
       )}
     >

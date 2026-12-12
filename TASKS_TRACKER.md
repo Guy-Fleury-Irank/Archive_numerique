@@ -57,9 +57,11 @@ La base `archive-ambassade` a été lue avec la clé secrète. Les tables et le 
 
 Vérifié en ligne : connexion, dépôt d'un fichier, création, recherche, renommage, corbeille, restauration, téléchargement, journal, sauvegarde ZIP réellement écrite. L'administrateur ne voit aucun document. La secrétaire voit le document public et reçoit un refus sur le document confidentiel et sur la gestion des comptes.
 
-### Pourcentage (2026-12-12)
+### Pourcentage (2026-12-12, soir)
 
-**92 %** du périmètre de présentation. Le cahier demandé (connexion, archivage, actions selon le rôle) fonctionne sur la base réelle. Il reste l'écran des dossiers, le changement de mot de passe, et le menu sur téléphone.
+Les écrans manquants sont en place et vérifiés sur la base réelle : dossiers (créer, renommer, clore, rouvrir), mot de passe, menu téléphone, comptes de démonstration sur l'écran de connexion. Un dossier clos ne peut plus recevoir de document.
+
+Il reste à publier l'application sur une adresse publique, avec les clés déjà réglées côté serveur. Tant que cette adresse n'existe pas, le jury devrait encore installer le projet. **96 %.**
 
 ### Pour lancer
 

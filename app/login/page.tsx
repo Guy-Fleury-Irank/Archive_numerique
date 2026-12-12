@@ -17,6 +17,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
+const DEMO = [
+  { role: "Ambassadeur", email: "ambassadeur@ambassade-bi.moscou", password: "Archive-Mission-2026" },
+  { role: "Secrétaire", email: "secretaire@ambassade-bi.moscou", password: "Archive-Bureau-2026" },
+  { role: "Administrateur", email: "admin@ambassade-bi.moscou", password: "Archive-Admin-2026" },
+];
+
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -105,7 +111,7 @@ export default function LoginPage() {
               />
             </div>
           </CardContent>
-          <CardFooter>
+          <CardFooter className="flex flex-col gap-4">
             <Button type="submit" className="w-full" disabled={loading} aria-label="Se connecter">
               {loading ? (
                 <>
@@ -116,6 +122,26 @@ export default function LoginPage() {
                 "Se connecter"
               )}
             </Button>
+            <div className="w-full border-t border-border pt-4">
+              <p className="mb-2 text-xs text-muted-foreground">Comptes de démonstration</p>
+              <div className="flex flex-col gap-2">
+                {DEMO.map((compte) => (
+                  <Button
+                    key={compte.email}
+                    type="button"
+                    variant="outline"
+                    className="w-full justify-start"
+                    disabled={loading}
+                    onClick={() => {
+                      setEmail(compte.email);
+                      setPassword(compte.password);
+                    }}
+                  >
+                    Entrer comme {compte.role}
+                  </Button>
+                ))}
+              </div>
+            </div>
           </CardFooter>
         </form>
       </Card>
